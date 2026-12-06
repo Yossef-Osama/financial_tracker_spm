@@ -1,5 +1,6 @@
-import { BarChart3, Beaker, CalendarDays, ChevronRight, CircleDollarSign, LayoutGrid, LockKeyhole, Plus, ReceiptText, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BarChart3, Beaker, CalendarDays, ChevronRight, CircleDollarSign, LayoutGrid, LockKeyhole, Plus, ReceiptText, TrendingUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { AddExpenseDialog, DeleteExpenseDialog, EditExpenseDialog, ExpensesList } from './expenses.jsx';
 import { CashFlow, Metrics, Select, Spending } from './finance-visuals.jsx';
 import { ClearSampleDialog, TransactionDialog, Transactions } from './transactions.jsx';
 import { request, totalByType, totalsForPeriod } from './tracker.js';
@@ -7,11 +8,13 @@ import { request, totalByType, totalsForPeriod } from './tracker.js';
 const navigation = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'transactions', label: 'Transactions', icon: ReceiptText },
+  { id: 'expenses', label: 'Expenses', icon: ArrowUpRight },
   { id: 'spending', label: 'Spending', icon: BarChart3 },
 ];
 const pageCopy = {
   overview: ['Welcome to Folio.', 'Here’s what’s happening with your money.'],
   transactions: ['Transactions', 'Add, find, and manage your income and expenses.'],
+  expenses: ['Expenses', 'View, edit, and delete your expense records.'],
   spending: ['Spending', 'See where your money went by category.'],
 };
 
@@ -48,6 +51,7 @@ export default function App() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [modal, setModal] = useState(null);
   const [notice, setNotice] = useState('');
+  const [expenseReloadToken, setExpenseReloadToken] = useState(0);
   const heading = useRef(null);
   const main = useRef(null);
   const [title, subtitle] = pageCopy[view];
@@ -81,6 +85,9 @@ export default function App() {
   }, [notice]);
 
   const openAdd = () => setModal({ kind: 'transaction' });
+  const openAddExpense = () => setModal({ kind: 'expense' });
+  const openEditExpense = (expense) => setModal({ kind: 'edit-expense', expense });
+  const openDeleteExpense = (expense) => setModal({ kind: 'delete-expense', expense });
   const openEdit = (item) => setModal({ kind: 'transaction', transaction: item });
   const closeModal = () => setModal(null);
 
@@ -93,6 +100,54 @@ export default function App() {
     }));
     closeModal();
     setNotice(id ? 'Transaction updated.' : 'Transaction added.');
+  }
+
+  function mergeExpenseIntoData(expense, id) {
+    const stored = {
+      ...expense,
+      category: ({
+        'Food & Drinks': 'Food & dining',
+        Transportation: 'Transport',
+        Shopping: 'Shopping',
+        'Bills & Utilities': 'Bills & utilities',
+        Entertainment: 'Entertainment',
+      })[expense.category] ?? expense.category,
+    };
+    setData((previous) => ({
+      ...previous,
+      transactions: (
+        id
+          ? previous.transactions.map((item) => (item.id === id ? stored : item))
+          : [stored, ...previous.transactions]
+      ).sort((a, b) => b.date.localeCompare(a.date)),
+    }));
+  }
+
+  async function saveExpense(fields) {
+    const saved = await request('/expenses', { method: 'POST', body: fields });
+    mergeExpenseIntoData(saved);
+    setExpenseReloadToken((token) => token + 1);
+    closeModal();
+    setNotice('Expense added.');
+  }
+
+  async function saveExpenseUpdate(fields, id) {
+    const saved = await request(`/expenses/${id}`, { method: 'PUT', body: fields });
+    mergeExpenseIntoData(saved, id);
+    setExpenseReloadToken((token) => token + 1);
+    closeModal();
+    setNotice('Expense updated.');
+  }
+
+  async function deleteExpense(id) {
+    await request(`/expenses/${id}`, { method: 'DELETE' });
+    setData((previous) => ({
+      ...previous,
+      transactions: previous.transactions.filter((item) => item.id !== id),
+    }));
+    setExpenseReloadToken((token) => token + 1);
+    closeModal();
+    setNotice('Expense deleted.');
   }
 
   async function remove(id) {
@@ -114,6 +169,7 @@ export default function App() {
   const hasSample = transactions.some(({ sample }) => sample);
   const allTime = totalByType(transactions);
   const { current, totals, priorTotals } = totalsForPeriod(transactions, today, days);
+  const showExpenseActions = view === 'overview' || view === 'transactions' || view === 'expenses';
 
   return (
     <div className="app-shell">
@@ -128,10 +184,13 @@ export default function App() {
           <header className="page-heading">
             <div><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{subtitle}</p></div>
             <div className="page-actions">
-              {view !== 'transactions' && (
+              {view !== 'transactions' && view !== 'expenses' && (
                 <Select icon={CalendarDays} aria-label="Summary time range" value={days} onChange={(event) => setDays(Number(event.target.value))}>
                   <option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 365 days</option>
                 </Select>
+              )}
+              {showExpenseActions && (
+                <button className="button button-secondary" type="button" onClick={openAddExpense} disabled={!data}><Plus size={19} aria-hidden="true" />Add Expense</button>
               )}
               <button className="button button-primary" type="button" onClick={openAdd} disabled={!data}><Plus size={19} aria-hidden="true" />Add transaction</button>
             </div>
@@ -146,12 +205,23 @@ export default function App() {
             </>
           )}
           {data && view === 'transactions' && <Transactions transactions={transactions} onAdd={openAdd} onEdit={openEdit} />}
+          {data && view === 'expenses' && (
+            <ExpensesList
+              reloadToken={expenseReloadToken}
+              onAdd={openAddExpense}
+              onEdit={openEditExpense}
+              onDelete={openDeleteExpense}
+            />
+          )}
           {data && view === 'spending' && <Spending transactions={current} days={days} detailed />}
           {hasSample && <button type="button" className="button button-secondary mobile-sample" onClick={() => setModal({ kind: 'sample' })}><Beaker size={16} aria-hidden="true" />Clear sample data</button>}
         </main>
       </div>
 
       {modal?.kind === 'transaction' && <TransactionDialog transaction={modal.transaction} categories={data.categories} onClose={closeModal} onSave={save} onDelete={remove} />}
+      {modal?.kind === 'expense' && <AddExpenseDialog onClose={closeModal} onSave={saveExpense} />}
+      {modal?.kind === 'edit-expense' && <EditExpenseDialog expense={modal.expense} onClose={closeModal} onSave={saveExpenseUpdate} />}
+      {modal?.kind === 'delete-expense' && <DeleteExpenseDialog expense={modal.expense} onClose={closeModal} onDelete={deleteExpense} />}
       {modal?.kind === 'sample' && <ClearSampleDialog onClose={closeModal} onClear={clearSample} />}
       <div role="status" className={notice ? 'notice' : 'sr-only'}>{notice}</div>
     </div>

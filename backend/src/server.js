@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { createExpensesRouter } from './expenses.js';
 import { createSampleTransactions } from './sample-data.js';
 
 const categories = {
@@ -107,6 +108,8 @@ app.delete('/api/sample-transactions', (_request, response) => {
   writeTransactions(readTransactions().filter(({ sample }) => !sample));
   response.sendStatus(204);
 });
+
+app.use('/api/expenses', createExpensesRouter({ readTransactions, writeTransactions }));
 
 app.use('/api', (_request, response) => response.status(404).json({ message: 'API route not found.' }));
 app.use(express.static(frontend));
