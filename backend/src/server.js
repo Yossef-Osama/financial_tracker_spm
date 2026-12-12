@@ -2,24 +2,33 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { createCategoriesRouter, createCategoryStore, migrateLegacyCategories } from './categories.js';
 import { createExpensesRouter } from './expenses.js';
 import { createJsonStore } from './json-store.js';
 import { createSampleTransactions } from './sample-data.js';
 import { createSavingsGoalsRouter } from './savings-goals.js';
 import { isCalendarDate, isValidAmount } from './validation.js';
 
-const categories = {
-  income: ['Salary', 'Freelance', 'Investments', 'Other income'],
-  expense: ['Housing', 'Food & dining', 'Shopping', 'Transport', 'Bills & utilities', 'Entertainment', 'Health', 'Other expense'],
-};
-
 const defaultDataFile = fileURLToPath(new URL('../data/transactions.json', import.meta.url));
 const dataFile = resolve(process.env.TRACKER_DATA_FILE || defaultDataFile);
 const goalsFile = process.env.TRACKER_DATA_FILE ? `${dataFile}.savings-goals.json` : join(dirname(dataFile), 'savings-goals.json');
+const categoriesFile = process.env.TRACKER_DATA_FILE ? `${dataFile}.categories.json` : join(dirname(dataFile), 'categories.json');
 const frontend = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
 const port = Number(process.env.PORT || 3001);
-const { read: readTransactions, write: writeTransactions } = createJsonStore(dataFile, createSampleTransactions);
+const transactionStore = createJsonStore(dataFile, createSampleTransactions);
+const writeTransactions = transactionStore.write;
 const savingsGoals = createJsonStore(goalsFile, () => []);
+const { readCategories, readCategoryNames } = createCategoryStore(categoriesFile);
+
+// Transactions saved with category names from before FT-11 are moved onto the matching default whenever they are read.
+function readTransactions() {
+  const { transactions, changed } = migrateLegacyCategories(transactionStore.read());
+  if (changed) writeTransactions(transactions);
+  return transactions;
+}
+
+// Load the default categories on first launch.
+readCategories();
 
 function validateTransaction(input) {
   const { description, type, category, date, amountCents } = input ?? {};
@@ -27,7 +36,7 @@ function validateTransaction(input) {
   if (typeof description !== 'string' || !description.trim() || description.trim().length > 100) {
     return 'Enter a description between 1 and 100 characters.';
   }
-  if (!categories[type].includes(category)) return 'Choose a category for this transaction type.';
+  if (!readCategoryNames()[type].includes(category)) return 'Choose a category for this transaction type.';
   if (!isValidAmount(amountCents)) {
     return 'Enter an amount between $0.01 and $100,000,000.00.';
   }
@@ -47,7 +56,7 @@ app.get('/api/health', (_request, response) => response.json({ status: 'ok' }));
 
 app.get('/api/transactions', (_request, response) => {
   const transactions = readTransactions().reverse().sort((a, b) => b.date.localeCompare(a.date));
-  response.json({ categories, transactions });
+  response.json({ categories: readCategoryNames(), transactions });
 });
 
 app.post('/api/transactions', (request, response) => {
@@ -88,6 +97,7 @@ app.delete('/api/sample-transactions', (_request, response) => {
   response.sendStatus(204);
 });
 
+app.use('/api/categories', createCategoriesRouter({ readCategories }));
 app.use('/api/expenses', createExpensesRouter({ readTransactions, writeTransactions }));
 app.use('/api/savings-goals', createSavingsGoalsRouter(savingsGoals));
 
