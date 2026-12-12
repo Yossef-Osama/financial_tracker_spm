@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
+import { isCalendarDate, isValidAmount } from './validation.js';
 
 export const expenseCategories = [
   'Food & Drinks',
@@ -34,14 +35,10 @@ function validateExpense(input) {
     : storedToCategory[category];
   if (!acCategory) return 'Choose a category for this expense.';
 
-  if (!Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 100_000_000_00) {
+  if (!isValidAmount(amountCents)) {
     return 'Enter a positive amount with up to two decimal places.';
   }
-  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Enter a valid date.';
-  const parsedDate = new Date(`${date}T00:00:00Z`);
-  if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
-    return 'Enter a valid date.';
-  }
+  if (!isCalendarDate(date)) return 'Enter a valid date.';
 
   return {
     type: 'expense',

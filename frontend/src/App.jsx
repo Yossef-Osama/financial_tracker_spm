@@ -1,7 +1,8 @@
-import { ArrowUpRight, BarChart3, Beaker, CalendarDays, ChevronRight, CircleDollarSign, LayoutGrid, LockKeyhole, Plus, ReceiptText, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BarChart3, Beaker, CalendarDays, ChevronRight, CircleDollarSign, LayoutGrid, LockKeyhole, Plus, ReceiptText, Target, TrendingUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AddExpenseDialog, DeleteExpenseDialog, EditExpenseDialog, ExpensesList } from './expenses.jsx';
 import { CashFlow, Metrics, Select, Spending } from './finance-visuals.jsx';
+import { SavingsGoals } from './savings-goals.jsx';
 import { ClearSampleDialog, TransactionDialog, Transactions } from './transactions.jsx';
 import { request, totalByType, totalsForPeriod } from './tracker.js';
 
@@ -10,6 +11,7 @@ const navigation = [
   { id: 'transactions', label: 'Transactions', icon: ReceiptText },
   { id: 'expenses', label: 'Expenses', icon: ArrowUpRight },
   { id: 'spending', label: 'Spending', icon: BarChart3 },
+  { id: 'savings-goals', label: 'Savings goals', icon: Target },
 ];
 const pageCopy = {
   overview: ['Welcome to Folio.', 'Here’s what’s happening with your money.'],
@@ -54,7 +56,7 @@ export default function App() {
   const [expenseReloadToken, setExpenseReloadToken] = useState(0);
   const heading = useRef(null);
   const main = useRef(null);
-  const [title, subtitle] = pageCopy[view];
+  const [title, subtitle] = pageCopy[view] ?? [];
   const today = new Date();
 
   useEffect(() => {
@@ -181,7 +183,7 @@ export default function App() {
           <div className="currency-label" aria-label="Currency US dollars"><CircleDollarSign size={17} aria-hidden="true" />USD</div>
         </header>
         <main id="main-content" ref={main} tabIndex={-1} className="main-content">
-          <header className="page-heading">
+          {view === 'savings-goals' ? <SavingsGoals headingRef={heading} onNotice={setNotice} /> : <header className="page-heading">
             <div><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{subtitle}</p></div>
             <div className="page-actions">
               {view !== 'transactions' && view !== 'expenses' && (
@@ -194,9 +196,9 @@ export default function App() {
               )}
               <button className="button button-primary" type="button" onClick={openAdd} disabled={!data}><Plus size={19} aria-hidden="true" />Add transaction</button>
             </div>
-          </header>
+          </header>}
 
-          {!data && (loadError ? <section className="panel load-panel"><p role="alert">{loadError}</p><button type="button" className="button button-secondary" onClick={() => { setLoadError(''); setLoadAttempt((attempt) => attempt + 1); }}>Try again</button></section> : <section className="panel load-panel" role="status">Loading your transactions…</section>)}
+          {view !== 'savings-goals' && !data && (loadError ? <section className="panel load-panel"><p role="alert">{loadError}</p><button type="button" className="button button-secondary" onClick={() => { setLoadError(''); setLoadAttempt((attempt) => attempt + 1); }}>Try again</button></section> : <section className="panel load-panel" role="status">Loading your transactions…</section>)}
           {data && view === 'overview' && (
             <>
               <Metrics balance={allTime.income - allTime.expense} totals={totals} priorTotals={priorTotals} />

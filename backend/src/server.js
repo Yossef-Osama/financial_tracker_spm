@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createExpensesRouter } from './expenses.js';
+import { createJsonStore } from './json-store.js';
 import { createSampleTransactions } from './sample-data.js';
+import { createSavingsGoalsRouter } from './savings-goals.js';
+import { isCalendarDate, isValidAmount } from './validation.js';
 
 const categories = {
   income: ['Salary', 'Freelance', 'Investments', 'Other income'],
@@ -13,30 +15,11 @@ const categories = {
 
 const defaultDataFile = fileURLToPath(new URL('../data/transactions.json', import.meta.url));
 const dataFile = resolve(process.env.TRACKER_DATA_FILE || defaultDataFile);
+const goalsFile = process.env.TRACKER_DATA_FILE ? `${dataFile}.savings-goals.json` : join(dirname(dataFile), 'savings-goals.json');
 const frontend = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
 const port = Number(process.env.PORT || 3001);
-
-function writeTransactions(transactions) {
-  mkdirSync(dirname(dataFile), { recursive: true });
-  const temporaryFile = `${dataFile}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temporaryFile, `${JSON.stringify(transactions, null, 2)}\n`, 'utf8');
-    renameSync(temporaryFile, dataFile);
-  } finally {
-    rmSync(temporaryFile, { force: true });
-  }
-}
-
-function readTransactions() {
-  try {
-    return JSON.parse(readFileSync(dataFile, 'utf8'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    const sample = createSampleTransactions();
-    writeTransactions(sample);
-    return sample;
-  }
-}
+const { read: readTransactions, write: writeTransactions } = createJsonStore(dataFile, createSampleTransactions);
+const savingsGoals = createJsonStore(goalsFile, () => []);
 
 function validateTransaction(input) {
   const { description, type, category, date, amountCents } = input ?? {};
@@ -45,14 +28,10 @@ function validateTransaction(input) {
     return 'Enter a description between 1 and 100 characters.';
   }
   if (!categories[type].includes(category)) return 'Choose a category for this transaction type.';
-  if (!Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 100_000_000_00) {
+  if (!isValidAmount(amountCents)) {
     return 'Enter an amount between $0.01 and $100,000,000.00.';
   }
-  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Enter a valid date.';
-  const parsedDate = new Date(`${date}T00:00:00Z`);
-  if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
-    return 'Enter a valid date.';
-  }
+  if (!isCalendarDate(date)) return 'Enter a valid date.';
   return { description: description.trim(), type, category, date, amountCents };
 }
 
@@ -110,6 +89,7 @@ app.delete('/api/sample-transactions', (_request, response) => {
 });
 
 app.use('/api/expenses', createExpensesRouter({ readTransactions, writeTransactions }));
+app.use('/api/savings-goals', createSavingsGoalsRouter(savingsGoals));
 
 app.use('/api', (_request, response) => response.status(404).json({ message: 'API route not found.' }));
 app.use(express.static(frontend));

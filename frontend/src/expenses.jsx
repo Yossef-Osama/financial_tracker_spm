@@ -1,7 +1,10 @@
-import { Pencil, Plus, ReceiptText, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Dialog } from './dialog.jsx';
 import { Select } from './finance-visuals.jsx';
-import { dayKey, displayDate, money, request } from './tracker.js';
+import { dayKey, displayDate, money, parseAmountToCents, request } from './tracker.js';
+
+export { parseAmountToCents } from './tracker.js';
 
 export const expenseCategories = [
   'Food & Drinks',
@@ -42,12 +45,6 @@ export function expenseFormDefaults(expense) {
   };
 }
 
-export function parseAmountToCents(amount) {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(amount ?? '').trim());
-  if (!match) return null;
-  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
-}
-
 export function validateExpenseFields({ amount, category, date, description = '' }) {
   const trimmedDescription = String(description ?? '').trim();
   const amountCents = parseAmountToCents(amount);
@@ -72,30 +69,6 @@ export function validateExpenseFields({ amount, category, date, description = ''
     date,
     amountCents,
   };
-}
-
-function ExpenseDialogShell({ title, onClose, busy, children }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-
-  return (
-    <dialog ref={ref} aria-labelledby="expense-dialog-title" onCancel={(event) => {
-      event.preventDefault();
-      if (!busy) onClose();
-    }}>
-      <div className="dialog-heading">
-        <h2 id="expense-dialog-title">{title}</h2>
-        <button type="button" className="icon-button" aria-label="Close dialog" disabled={busy} onClick={onClose}>
-          <X size={20} aria-hidden="true" />
-        </button>
-      </div>
-      {children}
-    </dialog>
-  );
 }
 
 function ExpenseFormFields({ category, setCategory, defaults, busy }) {
@@ -244,7 +217,7 @@ export function AddExpenseDialog({ onSave, onClose }) {
   }
 
   return (
-    <ExpenseDialogShell title="Add Expense" onClose={onClose} busy={busy}>
+    <Dialog title="Add Expense" onClose={onClose} busy={busy}>
       <form onSubmit={submit}>
         <ExpenseFormFields
           category={category}
@@ -258,7 +231,7 @@ export function AddExpenseDialog({ onSave, onClose }) {
           <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Add Expense'}</button>
         </div>
       </form>
-    </ExpenseDialogShell>
+    </Dialog>
   );
 }
 
@@ -294,7 +267,7 @@ export function EditExpenseDialog({ expense, onSave, onClose }) {
   }
 
   return (
-    <ExpenseDialogShell title="Edit Expense" onClose={onClose} busy={busy}>
+    <Dialog title="Edit Expense" onClose={onClose} busy={busy}>
       <form onSubmit={submit}>
         <ExpenseFormFields
           category={category}
@@ -308,7 +281,7 @@ export function EditExpenseDialog({ expense, onSave, onClose }) {
           <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
         </div>
       </form>
-    </ExpenseDialogShell>
+    </Dialog>
   );
 }
 
@@ -328,7 +301,7 @@ export function DeleteExpenseDialog({ expense, onDelete, onClose }) {
   }
 
   return (
-    <ExpenseDialogShell title="Delete expense?" onClose={onClose} busy={busy}>
+    <Dialog title="Delete expense?" onClose={onClose} busy={busy}>
       <div className="confirm-dialog">
         <p>
           Delete <strong>{expense.description || displayExpenseCategory(expense.category)}</strong>
@@ -342,6 +315,6 @@ export function DeleteExpenseDialog({ expense, onDelete, onClose }) {
           </button>
         </div>
       </div>
-    </ExpenseDialogShell>
+    </Dialog>
   );
 }

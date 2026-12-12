@@ -1,7 +1,8 @@
-import { ArrowDownLeft, ArrowUpRight, Car, Coffee, House, Pencil, Plus, ReceiptText, Search, ShoppingBag, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowDownLeft, ArrowUpRight, Car, Coffee, House, Pencil, Plus, ReceiptText, Search, ShoppingBag } from 'lucide-react';
+import { useState } from 'react';
+import { Dialog } from './dialog.jsx';
 import { Select } from './finance-visuals.jsx';
-import { dayKey, displayDate, money } from './tracker.js';
+import { dayKey, displayDate, money, parseAmountToCents } from './tracker.js';
 
 const categoryIcons = {
   Housing: [House, 'violet'],
@@ -70,25 +71,6 @@ export function Transactions({ transactions, recent, onAdd, onEdit }) {
   );
 }
 
-function Dialog({ title, onClose, busy, children }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-
-  return (
-    <dialog ref={ref} aria-labelledby="dialog-title" onCancel={(event) => {
-      event.preventDefault();
-      if (!busy) onClose();
-    }}>
-      <div className="dialog-heading"><h2 id="dialog-title">{title}</h2><button type="button" className="icon-button" aria-label="Close dialog" disabled={busy} onClick={onClose}><X size={20} aria-hidden="true" /></button></div>
-      {children}
-    </dialog>
-  );
-}
-
 export function TransactionDialog({ transaction, categories, onSave, onDelete, onClose }) {
   const editing = Boolean(transaction);
   const [type, setType] = useState(transaction?.type ?? 'expense');
@@ -113,9 +95,7 @@ export function TransactionDialog({ transaction, categories, onSave, onDelete, o
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const description = fields.get('description').trim();
-    const amount = fields.get('amount').trim();
-    const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(amount);
-    const amountCents = match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : 0;
+    const amountCents = parseAmountToCents(fields.get('amount'));
     if (!description) return setError('Enter a description.');
     if (!amountCents || amountCents > 10_000_000_000) return setError('Enter an amount between $0.01 and $100,000,000.00 with up to two decimal places.');
     return perform(() => onSave({ type, category, description, date: fields.get('date'), amountCents }, transaction?.id));

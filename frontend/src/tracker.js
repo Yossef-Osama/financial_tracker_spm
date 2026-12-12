@@ -9,6 +9,12 @@ export const money = (cents) => currency.format(cents / 100);
 export const compactMoney = (cents) => compactCurrency.format(cents / 100);
 export const displayDate = (value) => dateLabel.format(new Date(`${value}T12:00:00`));
 
+export function parseAmountToCents(amount) {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(amount ?? '').trim());
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}
+
 export function dayKey(date, offset = 0) {
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
   const month = String(day.getMonth() + 1).padStart(2, '0');

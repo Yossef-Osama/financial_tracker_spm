@@ -1,6 +1,6 @@
 # Folio Financial Tracker
 
-Folio opens directly to a dashboard for net balance, income, expenses, and recent transactions. You can add, edit, delete, and search transactions and review your spending by category.
+Folio opens directly to a dashboard for net balance, income, expenses, and recent transactions. You can add, edit, delete, and search transactions, review spending by category, and track savings goals.
 
 ## Run locally
 
@@ -21,5 +21,7 @@ To serve the built dashboard and API from one process, run `npm run build` follo
 - `backend/` contains the Express API and its local JSON data store.
 
 The tracker uses USD and stores amounts in integer cents. On first use, the API creates `backend/data/transactions.json` with example transactions. Use **Clear sample data** in the app to remove those examples. Your entries persist across restarts, and Git ignores the data folder. Set `TRACKER_DATA_FILE` to use a different data file.
+
+Open **Savings goals** to create a goal with a target amount and an optional target date. Use **Add money** on a goal to record a contribution and update its progress. Contribution history records each amount and when it was added. Goals and contributions are stored in `backend/data/savings-goals.json`. If `TRACKER_DATA_FILE` is set, the goals file uses that path with `.savings-goals.json` appended.
 
 The server binds to `127.0.0.1` for single-user local use.
