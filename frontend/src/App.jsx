@@ -1,5 +1,6 @@
-import { ArrowUpRight, BarChart3, Beaker, CalendarDays, ChevronRight, CircleDollarSign, LayoutGrid, LockKeyhole, Plus, ReceiptText, Target, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BarChart3, Beaker, CalendarDays, ChevronRight, CircleDollarSign, LayoutGrid, LockKeyhole, Plus, ReceiptText, Tags, Target, TrendingUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { CategoriesList } from './categories.jsx';
 import { AddExpenseDialog, DeleteExpenseDialog, EditExpenseDialog, ExpensesList } from './expenses.jsx';
 import { CashFlow, Metrics, Select, Spending } from './finance-visuals.jsx';
 import { SavingsGoals } from './savings-goals.jsx';
@@ -12,12 +13,14 @@ const navigation = [
   { id: 'expenses', label: 'Expenses', icon: ArrowUpRight },
   { id: 'spending', label: 'Spending', icon: BarChart3 },
   { id: 'savings-goals', label: 'Savings goals', icon: Target },
+  { id: 'categories', label: 'Categories', icon: Tags },
 ];
 const pageCopy = {
   overview: ['Welcome to Folio.', 'Here’s what’s happening with your money.'],
   transactions: ['Transactions', 'Add, find, and manage your income and expenses.'],
   expenses: ['Expenses', 'View, edit, and delete your expense records.'],
   spending: ['Spending', 'See where your money went by category.'],
+  categories: ['Categories', 'The categories available when you record income and expenses.'],
 };
 
 function currentView() {
@@ -186,7 +189,7 @@ export default function App() {
           {view === 'savings-goals' ? <SavingsGoals headingRef={heading} onNotice={setNotice} /> : <header className="page-heading">
             <div><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{subtitle}</p></div>
             <div className="page-actions">
-              {view !== 'transactions' && view !== 'expenses' && (
+              {view !== 'transactions' && view !== 'expenses' && view !== 'categories' && (
                 <Select icon={CalendarDays} aria-label="Summary time range" value={days} onChange={(event) => setDays(Number(event.target.value))}>
                   <option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 365 days</option>
                 </Select>
@@ -216,6 +219,7 @@ export default function App() {
             />
           )}
           {data && view === 'spending' && <Spending transactions={current} days={days} detailed />}
+          {data && view === 'categories' && <CategoriesList />}
           {hasSample && <button type="button" className="button button-secondary mobile-sample" onClick={() => setModal({ kind: 'sample' })}><Beaker size={16} aria-hidden="true" />Clear sample data</button>}
         </main>
       </div>
