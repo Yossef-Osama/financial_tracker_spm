@@ -6,53 +6,23 @@ import { dayKey, displayDate, money, parseAmountToCents, request } from './track
 
 export { parseAmountToCents } from './tracker.js';
 
-export const expenseCategories = [
-  'Food & Drinks',
-  'Transportation',
-  'Shopping',
-  'Bills & Utilities',
-  'Entertainment',
-];
-
-const categoryToApi = {
-  'Food & Drinks': 'Food & dining',
-  Transportation: 'Transport',
-  Shopping: 'Shopping',
-  'Bills & Utilities': 'Bills & utilities',
-  Entertainment: 'Entertainment',
-};
-
-const apiToCategory = Object.fromEntries(
-  Object.entries(categoryToApi).map(([label, api]) => [api, label]),
-);
-
-export function categoryFromApi(apiCategory) {
-  if (expenseCategories.includes(apiCategory)) return apiCategory;
-  return apiToCategory[apiCategory] ?? '';
-}
-
-export function displayExpenseCategory(apiCategory) {
-  if (expenseCategories.includes(apiCategory)) return apiCategory;
-  return apiToCategory[apiCategory] ?? apiCategory;
-}
-
-export function expenseFormDefaults(expense) {
+function expenseFormDefaults(expense, categories) {
   return {
     amount: (expense.amountCents / 100).toFixed(2),
-    category: categoryFromApi(expense.category),
+    category: categories.includes(expense.category) ? expense.category : '',
     date: expense.date,
     description: expense.description ?? '',
   };
 }
 
-export function validateExpenseFields({ amount, category, date, description = '' }) {
+function validateExpenseFields({ amount, category, date, description = '' }, categories) {
   const trimmedDescription = String(description ?? '').trim();
   const amountCents = parseAmountToCents(amount);
 
   if (amountCents === null || amountCents < 1) {
     return 'Enter a positive amount with up to two decimal places.';
   }
-  if (!category || !expenseCategories.includes(category)) {
+  if (!categories.includes(category)) {
     return 'Choose a category.';
   }
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -71,7 +41,7 @@ export function validateExpenseFields({ amount, category, date, description = ''
   };
 }
 
-function ExpenseFormFields({ category, setCategory, defaults, busy }) {
+function ExpenseFormFields({ categories, category, setCategory, defaults, busy }) {
   return (
     <fieldset disabled={busy}>
       <div className="field-pair">
@@ -81,7 +51,7 @@ function ExpenseFormFields({ category, setCategory, defaults, busy }) {
       <label className="field">Category
         <Select name="category" value={category} onChange={(event) => setCategory(event.target.value)} required>
           <option value="" disabled>Select a category</option>
-          {expenseCategories.map((value) => <option value={value} key={value}>{value}</option>)}
+          {categories.map((value) => <option value={value} key={value}>{value}</option>)}
         </Select>
       </label>
       <label className="field">Description (optional)<input name="description" placeholder="e.g. Weekly groceries" maxLength={100} defaultValue={defaults.description} /></label>
@@ -142,19 +112,19 @@ export function ExpensesList({ reloadToken = 0, onAdd, onEdit, onDelete }) {
                   <div className="transaction-name">
                     <span className="transaction-icon tone-blue"><ReceiptText size={18} aria-hidden="true" /></span>
                     <div>
-                      <strong>{item.description || displayExpenseCategory(item.category)}</strong>
-                      <span className="mobile-details">{displayExpenseCategory(item.category)} · {displayDate(item.date)}</span>
+                      <strong>{item.description || item.category}</strong>
+                      <span className="mobile-details">{item.category} · {displayDate(item.date)}</span>
                     </div>
                   </div>
                 </th>
-                <td className="transaction-detail"><span className="category-tag">{displayExpenseCategory(item.category)}</span></td>
+                <td className="transaction-detail"><span className="category-tag">{item.category}</span></td>
                 <td className="transaction-detail muted">{displayDate(item.date)}</td>
                 <td className="amount-cell">−{money(item.amountCents)}</td>
                 <td className="row-action">
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label={`Edit expense ${item.description || displayExpenseCategory(item.category)}`}
+                    aria-label={`Edit expense ${item.description || item.category}`}
                     onClick={() => onEdit(item)}
                   >
                     <Pencil size={16} aria-hidden="true" />
@@ -162,7 +132,7 @@ export function ExpensesList({ reloadToken = 0, onAdd, onEdit, onDelete }) {
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label={`Delete expense ${item.description || displayExpenseCategory(item.category)}`}
+                    aria-label={`Delete expense ${item.description || item.category}`}
                     onClick={() => onDelete(item)}
                   >
                     <Trash2 size={16} aria-hidden="true" />
@@ -186,7 +156,7 @@ export function ExpensesList({ reloadToken = 0, onAdd, onEdit, onDelete }) {
   );
 }
 
-export function AddExpenseDialog({ onSave, onClose }) {
+export function AddExpenseDialog({ categories, onSave, onClose }) {
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -211,7 +181,7 @@ export function AddExpenseDialog({ onSave, onClose }) {
       category,
       date: fields.get('date'),
       description: fields.get('description'),
-    });
+    }, categories);
     if (typeof result === 'string') return setError(result);
     return perform(() => onSave(result));
   }
@@ -220,6 +190,7 @@ export function AddExpenseDialog({ onSave, onClose }) {
     <Dialog title="Add Expense" onClose={onClose} busy={busy}>
       <form onSubmit={submit}>
         <ExpenseFormFields
+          categories={categories}
           category={category}
           setCategory={setCategory}
           defaults={{ amount: '', date: dayKey(new Date()), description: '' }}
@@ -235,8 +206,8 @@ export function AddExpenseDialog({ onSave, onClose }) {
   );
 }
 
-export function EditExpenseDialog({ expense, onSave, onClose }) {
-  const defaults = expenseFormDefaults(expense);
+export function EditExpenseDialog({ expense, categories, onSave, onClose }) {
+  const defaults = expenseFormDefaults(expense, categories);
   const [category, setCategory] = useState(defaults.category);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -261,7 +232,7 @@ export function EditExpenseDialog({ expense, onSave, onClose }) {
       category,
       date: fields.get('date'),
       description: fields.get('description'),
-    });
+    }, categories);
     if (typeof result === 'string') return setError(result);
     return perform(() => onSave(result, expense.id));
   }
@@ -270,6 +241,7 @@ export function EditExpenseDialog({ expense, onSave, onClose }) {
     <Dialog title="Edit Expense" onClose={onClose} busy={busy}>
       <form onSubmit={submit}>
         <ExpenseFormFields
+          categories={categories}
           category={category}
           setCategory={setCategory}
           defaults={defaults}
@@ -304,7 +276,7 @@ export function DeleteExpenseDialog({ expense, onDelete, onClose }) {
     <Dialog title="Delete expense?" onClose={onClose} busy={busy}>
       <div className="confirm-dialog">
         <p>
-          Delete <strong>{expense.description || displayExpenseCategory(expense.category)}</strong>
+          Delete <strong>{expense.description || expense.category}</strong>
           {' '}for {money(expense.amountCents)} on {displayDate(expense.date)}? This will update your totals.
         </p>
         {error && <p className="form-error" role="alert">{error}</p>}

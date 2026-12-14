@@ -1,16 +1,9 @@
-import { ArrowDownLeft, ArrowUpRight, Car, Coffee, House, Pencil, Plus, ReceiptText, Search, ShoppingBag } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, ReceiptText, Search } from 'lucide-react';
 import { useState } from 'react';
+import { categoryIcon } from './categories.jsx';
 import { Dialog } from './dialog.jsx';
 import { Select } from './finance-visuals.jsx';
 import { dayKey, displayDate, money, parseAmountToCents } from './tracker.js';
-
-const categoryIcons = {
-  Housing: [House, 'violet'],
-  'Food & dining': [Coffee, 'amber'],
-  Shopping: [ShoppingBag, 'rose'],
-  Transport: [Car, 'blue'],
-  Entertainment: [ReceiptText, 'violet'],
-};
 
 export function Transactions({ transactions, recent, onAdd, onEdit }) {
   const [query, setQuery] = useState('');
@@ -44,7 +37,7 @@ export function Transactions({ transactions, recent, onAdd, onEdit }) {
           <tbody>
             {visible.map((item) => {
               const income = item.type === 'income';
-              const [Icon, color] = income ? [ArrowDownLeft, 'green'] : categoryIcons[item.category] ?? [ReceiptText, 'blue'];
+              const [Icon, color] = income ? [ArrowDownLeft, 'green'] : categoryIcon(item.category, item.type);
               return (
                 <tr key={item.id}>
                   <th scope="row">

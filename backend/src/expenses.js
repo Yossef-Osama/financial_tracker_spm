@@ -1,28 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
+import { legacyCategoryNames } from './categories.js';
 import { isCalendarDate, isValidAmount } from './validation.js';
 
-export const expenseCategories = [
-  'Food & Drinks',
-  'Transportation',
-  'Shopping',
-  'Bills & Utilities',
-  'Entertainment',
-];
-
-const categoryToStored = {
-  'Food & Drinks': 'Food & dining',
-  Transportation: 'Transport',
-  Shopping: 'Shopping',
-  'Bills & Utilities': 'Bills & utilities',
-  Entertainment: 'Entertainment',
-};
-
-const storedToCategory = Object.fromEntries(
-  Object.entries(categoryToStored).map(([label, stored]) => [stored, label]),
-);
-
-function validateExpense(input) {
+function validateExpense(input, categories) {
   const { description, category, date, amountCents } = input ?? {};
   const trimmedDescription = typeof description === 'string' ? description.trim() : '';
 
@@ -30,10 +11,10 @@ function validateExpense(input) {
     return 'Enter a description of 100 characters or fewer.';
   }
 
-  const acCategory = expenseCategories.includes(category)
-    ? category
-    : storedToCategory[category];
-  if (!acCategory) return 'Choose a category for this expense.';
+  const categoryName = typeof category === 'string' && Object.hasOwn(legacyCategoryNames, category)
+    ? legacyCategoryNames[category]
+    : category;
+  if (!categories.includes(categoryName)) return 'Choose a category for this expense.';
 
   if (!isValidAmount(amountCents)) {
     return 'Enter a positive amount with up to two decimal places.';
@@ -42,42 +23,34 @@ function validateExpense(input) {
 
   return {
     type: 'expense',
-    category: categoryToStored[acCategory],
-    description: trimmedDescription || acCategory,
+    category: categoryName,
+    description: trimmedDescription || categoryName,
     date,
     amountCents,
   };
 }
 
-function toExpenseResponse(transaction) {
-  return {
-    ...transaction,
-    category: storedToCategory[transaction.category] ?? transaction.category,
-  };
-}
-
-export function createExpensesRouter({ readTransactions, writeTransactions }) {
+export function createExpensesRouter({ readTransactions, writeTransactions, readCategoryNames }) {
   const router = Router();
 
   router.get('/', (_request, response) => {
     const expenses = readTransactions()
       .filter(({ type }) => type === 'expense')
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .map(toExpenseResponse);
-    response.json({ categories: expenseCategories, expenses });
+      .sort((a, b) => b.date.localeCompare(a.date));
+    response.json({ categories: readCategoryNames().expense, expenses });
   });
 
   router.post('/', (request, response) => {
-    const fields = validateExpense(request.body);
+    const fields = validateExpense(request.body, readCategoryNames().expense);
     if (typeof fields === 'string') return response.status(400).json({ message: fields });
 
     const expense = { id: randomUUID(), ...fields };
     writeTransactions([...readTransactions(), expense]);
-    response.status(201).json(toExpenseResponse(expense));
+    response.status(201).json(expense);
   });
 
   router.put('/:id', (request, response) => {
-    const fields = validateExpense(request.body);
+    const fields = validateExpense(request.body, readCategoryNames().expense);
     if (typeof fields === 'string') return response.status(400).json({ message: fields });
 
     const transactions = readTransactions();
@@ -87,7 +60,7 @@ export function createExpensesRouter({ readTransactions, writeTransactions }) {
     const expense = { id: request.params.id, ...fields };
     transactions[index] = expense;
     writeTransactions(transactions);
-    response.json(toExpenseResponse(expense));
+    response.json(expense);
   });
 
   router.delete('/:id', (request, response) => {
