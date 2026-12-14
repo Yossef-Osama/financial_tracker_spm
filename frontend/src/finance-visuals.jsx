@@ -1,6 +1,6 @@
-import { ArrowDownLeft, ArrowUpRight, BarChart3, ChevronDown, PieChart, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, BarChart3, ChevronDown, Minus, PieChart, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { useState } from 'react';
-import { compactMoney, money, monthlyCashFlow, spendingByCategory } from './tracker.js';
+import { compactMoney, dayKey, money, spendingByCategory } from './tracker.js';
 
 export function Select({ icon: Icon, children, ...props }) {
   return (
@@ -50,53 +50,107 @@ export function Metrics({ balance, totals, priorTotals }) {
   );
 }
 
-function axisStep(peak) {
-  if (!peak) return 100_000;
-  const target = peak / 4;
+function axisStep(span) {
+  if (!span) return 100;
+  const target = span / 4;
   const magnitude = 10 ** Math.floor(Math.log10(target));
   const multiplier = [1, 2, 2.5, 5, 10].find((value) => value * magnitude >= target);
   return Math.max(1, Math.ceil(multiplier * magnitude));
 }
 
-export function CashFlow({ transactions, today }) {
-  const [months, setMonths] = useState(6);
-  const values = monthlyCashFlow(transactions, today, months);
-  const step = axisStep(Math.max(...values.flatMap(({ income, expense }) => [income, expense])));
-  const ticks = [4, 3, 2, 1, 0].map((value) => value * step);
+const chartDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+
+export function NetCashFlow({ totals, history, today }) {
+  const [activeDay, setActiveDay] = useState(null);
+  const net = totals.income - totals.expense;
+  const hasActivity = totals.income > 0 || totals.expense > 0;
+  const lastDay = history.length - 1;
+  const selected = activeDay ?? lastDay;
+  const low = Math.min(...history);
+  const high = Math.max(...history);
+  const step = axisStep(high - low);
+  const bottomTick = low === high ? -1 : Math.floor(low / step);
+  const topTick = low === high ? 1 : Math.ceil(high / step);
+  const ticks = Array.from({ length: topTick - bottomTick + 1 }, (_, index) => (topTick - index) * step);
+  const x = (index) => 100 * index / lastDay;
+  const y = (value) => 100 * (topTick - value / step) / (topTick - bottomTick);
+  const baseline = y(0);
+  const points = history.map((value, index) => `${x(index)},${y(value)}`).join(' ');
+  const dateAt = (index) => chartDate.format(new Date(`${dayKey(today, index - lastDay)}T12:00:00`));
+  const dateTicks = [1, Math.round(lastDay / 3), Math.round(2 * lastDay / 3), lastDay];
+  const selectedDate = selected === 0 ? 'Start of period' : dateAt(selected);
+  const selectedAmount = money(history[selected]);
+
+  let tone = 'neutral';
+  let Icon = Minus;
+  let note = hasActivity ? 'Income equals expenses' : 'No activity in this period';
+  if (net > 0) {
+    tone = 'positive';
+    Icon = TrendingUp;
+    note = 'Income exceeds expenses';
+  } else if (net < 0) {
+    tone = 'negative';
+    Icon = TrendingDown;
+    note = 'Expenses exceed income';
+  }
+
+  function inspectPoint(event) {
+    if (!hasActivity || event.pointerType !== 'mouse') return;
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const position = Math.max(0, Math.min(1, (event.clientX - left) / width));
+    setActiveDay(Math.round(position * lastDay));
+  }
 
   return (
-    <section className="panel cash-panel" aria-labelledby="cash-flow-title">
+    <section className={`panel net-flow-panel net-flow-${tone}`} aria-labelledby="net-cash-flow-title">
       <div className="panel-header">
-        <div><h2 id="cash-flow-title">Cash flow</h2><p>Income and expenses by month</p></div>
-        <Select aria-label="Cash flow time range" value={months} onChange={(event) => setMonths(Number(event.target.value))}>
-          <option value="6">Last 6 months</option>
-          <option value="3">Last 3 months</option>
-        </Select>
+        <div><h2 id="net-cash-flow-title">Net cash flow</h2><p>Cumulative income minus expenses</p></div>
       </div>
-      <figure className="cash-figure">
-        <div className="chart-legend" aria-hidden="true"><span><i />Income</span><span><i />Expenses</span></div>
-        <div className="cash-chart" aria-hidden="true">
-          <div className="chart-axis">{ticks.map((value) => <span key={value}>{compactMoney(value)}</span>)}</div>
-          <div className="chart-plot">
-            <div className="chart-grid">{ticks.map((value) => <i key={value} />)}</div>
-            <div className="chart-values" style={{ '--months': values.length }}>
-              {values.map(({ key, label, income, expense }) => (
-                <div className="chart-month" key={key}>
-                  <div className="chart-bars">
-                    <span className="bar bar-income" style={{ height: `${income / ticks[0] * 100}%` }} title={`${label} income ${money(income)}`} />
-                    <span className="bar bar-expense" style={{ height: `${expense / ticks[0] * 100}%` }} title={`${label} expenses ${money(expense)}`} />
-                  </div>
-                  <span className="chart-month-label">{label}</span>
-                </div>
+      <div className="net-flow-summary">
+        <p>{money(net)}</p>
+        <span><Icon size={16} aria-hidden="true" />{note}</span>
+      </div>
+      <figure className="net-flow-chart">
+        <div className="net-flow-axis" aria-hidden="true">{ticks.map((value) => <span key={value}>{compactMoney(value)}</span>)}</div>
+        <div className="net-flow-series">
+          <div
+            className="net-flow-plot"
+            onPointerMove={inspectPoint}
+            onPointerLeave={(event) => {
+              if (!event.currentTarget.contains(document.activeElement)) setActiveDay(null);
+            }}
+          >
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Cumulative net cash flow for the selected period">
+              {ticks.map((value) => (
+                <line key={value} x1="0" x2="100" y1={y(value)} y2={y(value)} className={value === 0 ? 'net-flow-zero' : 'net-flow-grid'} vectorEffect="non-scaling-stroke" />
               ))}
-            </div>
+              <polygon points={`0,${baseline} ${points} 100,${baseline}`} fill="currentColor" fillOpacity=".09" />
+              <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              {activeDay !== null && <line x1={x(selected)} x2={x(selected)} y1="0" y2="100" className="net-flow-guide" vectorEffect="non-scaling-stroke" />}
+            </svg>
+            <span className="net-flow-marker" style={{ left: `${x(selected)}%`, top: `${y(history[selected])}%` }} aria-hidden="true" />
+            {hasActivity && (
+              <input
+                className="net-flow-scrubber"
+                type="range"
+                min="0"
+                max={lastDay}
+                value={selected}
+                aria-label="Inspect net cash flow by day"
+                aria-valuetext={`${selectedDate}, ${selectedAmount}`}
+                onFocus={() => setActiveDay(selected)}
+                onBlur={() => setActiveDay(null)}
+                onChange={(event) => setActiveDay(Number(event.target.value))}
+              />
+            )}
+            {activeDay !== null && (
+              <div className="net-flow-tooltip" style={{ '--point-x': `${x(selected)}%` }} aria-hidden="true">
+                <span>{selectedDate}</span><strong>{selectedAmount}</strong>
+              </div>
+            )}
           </div>
+          <div className="net-flow-dates" aria-hidden="true">{dateTicks.map((index) => <span key={index}>{dateAt(index)}</span>)}</div>
         </div>
-        <table className="sr-only">
-          <caption>Monthly cash flow</caption>
-          <thead><tr><th>Month</th><th>Income</th><th>Expenses</th></tr></thead>
-          <tbody>{values.map(({ key, income, expense }) => <tr key={key}><th scope="row">{key}</th><td>{money(income)}</td><td>{money(expense)}</td></tr>)}</tbody>
-        </table>
       </figure>
     </section>
   );

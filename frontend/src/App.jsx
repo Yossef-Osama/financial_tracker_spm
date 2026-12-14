@@ -2,10 +2,10 @@ import { ArrowUpRight, BarChart3, Beaker, CalendarDays, ChevronRight, CircleDoll
 import { useEffect, useRef, useState } from 'react';
 import { CategoriesList } from './categories.jsx';
 import { AddExpenseDialog, DeleteExpenseDialog, EditExpenseDialog, ExpensesList } from './expenses.jsx';
-import { CashFlow, Metrics, Select, Spending } from './finance-visuals.jsx';
+import { Metrics, NetCashFlow, Select, Spending } from './finance-visuals.jsx';
 import { SavingsGoals } from './savings-goals.jsx';
 import { ClearSampleDialog, TransactionDialog, Transactions } from './transactions.jsx';
-import { request, totalByType, totalsForPeriod } from './tracker.js';
+import { cumulativeNetCashFlow, request, totalByType, totalsForPeriod } from './tracker.js';
 
 const navigation = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
@@ -195,7 +195,10 @@ export default function App() {
           {data && view === 'overview' && (
             <>
               <Metrics balance={allTime.income - allTime.expense} totals={totals} priorTotals={priorTotals} />
-              <div className="overview-charts"><CashFlow transactions={transactions} today={today} /><Spending transactions={current} days={days} /></div>
+              <div className="overview-charts">
+                <NetCashFlow key={days} totals={totals} history={cumulativeNetCashFlow(current, today, days)} today={today} />
+                <Spending transactions={current} days={days} />
+              </div>
               <Transactions transactions={transactions} recent onAdd={openAdd} onEdit={openEdit} />
             </>
           )}

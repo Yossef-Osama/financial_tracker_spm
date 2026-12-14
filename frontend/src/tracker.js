@@ -3,7 +3,6 @@ const compactCurrency = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2,
 });
 const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'short' });
 
 export const money = (cents) => currency.format(cents / 100);
 export const compactMoney = (cents) => compactCurrency.format(cents / 100);
@@ -36,14 +35,20 @@ export function totalsForPeriod(transactions, today, days) {
   return { current, totals: totalByType(current), priorTotals: totalByType(prior) };
 }
 
-export function monthlyCashFlow(transactions, today, months) {
-  const end = dayKey(today);
-  return Array.from({ length: months }, (_, index) => {
-    const first = new Date(today.getFullYear(), today.getMonth() - months + index + 1, 1);
-    const key = dayKey(first).slice(0, 7);
-    const period = transactions.filter(({ date }) => date.startsWith(key) && date <= end);
-    return { key, label: monthLabel.format(first), ...totalByType(period) };
-  });
+export function cumulativeNetCashFlow(transactions, today, days) {
+  const netByDate = new Map();
+  for (const { date, type, amountCents } of transactions) {
+    const change = type === 'income' ? amountCents : -amountCents;
+    netByDate.set(date, (netByDate.get(date) ?? 0) + change);
+  }
+
+  const values = [0];
+  let runningTotal = 0;
+  for (let offset = 1 - days; offset <= 0; offset += 1) {
+    runningTotal += netByDate.get(dayKey(today, offset)) ?? 0;
+    values.push(runningTotal);
+  }
+  return values;
 }
 
 export function spendingByCategory(transactions) {
