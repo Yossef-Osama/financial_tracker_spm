@@ -108,22 +108,12 @@ export default function App() {
   }
 
   function mergeExpenseIntoData(expense, id) {
-    const stored = {
-      ...expense,
-      category: ({
-        'Food & Drinks': 'Food & dining',
-        Transportation: 'Transport',
-        Shopping: 'Shopping',
-        'Bills & Utilities': 'Bills & utilities',
-        Entertainment: 'Entertainment',
-      })[expense.category] ?? expense.category,
-    };
     setData((previous) => ({
       ...previous,
       transactions: (
         id
-          ? previous.transactions.map((item) => (item.id === id ? stored : item))
-          : [stored, ...previous.transactions]
+          ? previous.transactions.map((item) => (item.id === id ? expense : item))
+          : [expense, ...previous.transactions]
       ).sort((a, b) => b.date.localeCompare(a.date)),
     }));
   }
@@ -225,8 +215,8 @@ export default function App() {
       </div>
 
       {modal?.kind === 'transaction' && <TransactionDialog transaction={modal.transaction} categories={data.categories} onClose={closeModal} onSave={save} onDelete={remove} />}
-      {modal?.kind === 'expense' && <AddExpenseDialog onClose={closeModal} onSave={saveExpense} />}
-      {modal?.kind === 'edit-expense' && <EditExpenseDialog expense={modal.expense} onClose={closeModal} onSave={saveExpenseUpdate} />}
+      {modal?.kind === 'expense' && <AddExpenseDialog categories={data.categories.expense} onClose={closeModal} onSave={saveExpense} />}
+      {modal?.kind === 'edit-expense' && <EditExpenseDialog expense={modal.expense} categories={data.categories.expense} onClose={closeModal} onSave={saveExpenseUpdate} />}
       {modal?.kind === 'delete-expense' && <DeleteExpenseDialog expense={modal.expense} onClose={closeModal} onDelete={deleteExpense} />}
       {modal?.kind === 'sample' && <ClearSampleDialog onClose={closeModal} onClear={clearSample} />}
       <div role="status" className={notice ? 'notice' : 'sr-only'}>{notice}</div>

@@ -98,7 +98,7 @@ app.delete('/api/sample-transactions', (_request, response) => {
 });
 
 app.use('/api/categories', createCategoriesRouter({ readCategories }));
-app.use('/api/expenses', createExpensesRouter({ readTransactions, writeTransactions }));
+app.use('/api/expenses', createExpensesRouter({ readTransactions, writeTransactions, readCategoryNames }));
 app.use('/api/savings-goals', createSavingsGoalsRouter(savingsGoals));
 
 app.use('/api', (_request, response) => response.status(404).json({ message: 'API route not found.' }));

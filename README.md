@@ -33,7 +33,7 @@ Folio starts with default categories that are available from first use:
 
 When you record a transaction, the category list shows only the categories for the type you chose. Open **Categories** to see both lists. Default categories are marked **Default** and can't be renamed or deleted; the API answers `403` to any attempt.
 
-`backend/src/categories.js` is the single source of truth for the default list. On first use the API creates `backend/data/categories.json` (or the `TRACKER_DATA_FILE` path with `.categories.json` appended) and restores any default that goes missing. Transactions saved with the category names used before this change, such as `Food & dining` or `Housing`, are moved to the matching default when they are read, so older data and entries saved by the Expenses page use the same names.
+`backend/src/categories.js` is the single source of truth for the default list. On first use the API creates `backend/data/categories.json` (or the `TRACKER_DATA_FILE` path with `.categories.json` appended) and restores any default that goes missing. Expenses and transactions use the same category names. Older transactions with a mapped category name, such as `Food & dining`, are migrated on read. Older categories without a mapping remain visible and require a current category when edited.
 
 ## Tests
 

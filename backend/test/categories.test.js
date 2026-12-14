@@ -12,6 +12,7 @@ import {
   groupCategoryNames,
   migrateLegacyCategories,
 } from '../src/categories.js';
+import { createExpensesRouter } from '../src/expenses.js';
 import { createSampleTransactions } from '../src/sample-data.js';
 
 const expenseNames = ['Food & Drinks', 'Transportation', 'Shopping', 'Bills & Utilities', 'Entertainment'];
@@ -157,4 +158,38 @@ describe('categories API (FT-14)', () => {
       assert.equal(response.status, 404, method);
     }
   });
+});
+
+test('expense writes store the category name shared by Expenses and Transactions', async (t) => {
+  let storedTransactions = [];
+  const router = createExpensesRouter({
+    readTransactions: () => storedTransactions,
+    writeTransactions: (transactions) => { storedTransactions = transactions; },
+    readCategoryNames: () => groupCategoryNames(createDefaultCategories()),
+  });
+  const server = await startServer(router, '/api/expenses');
+  t.after(() => server.close());
+
+  const fields = { description: 'Groceries', amountCents: 1500, date: '2026-12-14' };
+  const headers = { 'Content-Type': 'application/json' };
+  const created = await fetch(server.baseUrl, {
+    method: 'POST', headers, body: JSON.stringify({ ...fields, category: 'Food & Drinks' }),
+  });
+  assert.equal(created.status, 201);
+  const expense = await created.json();
+  assert.deepEqual(storedTransactions, [expense]);
+  assert.equal(expense.category, 'Food & Drinks');
+
+  const updated = await fetch(`${server.baseUrl}/${expense.id}`, {
+    method: 'PUT', headers, body: JSON.stringify({ ...fields, category: 'Transport' }),
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(storedTransactions[0].category, 'Transportation');
+  assert.deepEqual(await updated.json(), storedTransactions[0]);
+
+  const rejected = await fetch(server.baseUrl, {
+    method: 'POST', headers, body: JSON.stringify({ ...fields, category: 'Salary' }),
+  });
+  assert.equal(rejected.status, 400);
+  assert.equal(storedTransactions.length, 1);
 });

@@ -16,7 +16,8 @@ const categoryStyles = {
 };
 
 export function categoryIcon(category, type) {
-  return categoryStyles[category] ?? (type === 'income' ? [ArrowDownLeft, 'green'] : [ReceiptText, 'blue']);
+  if (Object.hasOwn(categoryStyles, category)) return categoryStyles[category];
+  return type === 'income' ? [ArrowDownLeft, 'green'] : [ReceiptText, 'blue'];
 }
 
 const categoryGroups = [
