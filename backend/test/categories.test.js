@@ -223,11 +223,11 @@ describe('custom category validation (FT-18)', () => {
   test('rejects a name already used by the same type, ignoring case', () => {
     assert.equal(
       validateNewCategory({ name: ' sHoPpInG ', type: 'expense' }, categories),
-      'There is already an expense category called “Shopping”.',
+      'There is already an expense category called "Shopping".',
     );
     assert.equal(
       validateNewCategory({ name: 'salary', type: 'income' }, categories),
-      'There is already an income category called “Salary”.',
+      'There is already an income category called "Salary".',
     );
   });
 
@@ -251,7 +251,7 @@ describe('add custom category (FT-19, FT-20)', () => {
     const file = temporaryFile('categories.json');
     const store = createCategoryStore(file);
     assert.deepEqual(store.addCategory({ name: 'FOOD & DRINKS', type: 'expense' }), {
-      error: 'There is already an expense category called “Food & Drinks”.',
+      error: 'There is already an expense category called "Food & Drinks".',
     });
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), createDefaultCategories());
   });
@@ -289,7 +289,7 @@ describe('add custom category (FT-19, FT-20)', () => {
         [{ name: 'Pets' }, 'Choose whether this category is for expenses or income.'],
         [{ name: '   ', type: 'expense' }, 'Enter a category name.'],
         [{ name: 'x'.repeat(31), type: 'expense' }, 'Category names can be at most 30 characters.'],
-        [{ name: 'SIDE HUSTLE', type: 'income' }, 'There is already an income category called “Side hustle”.'],
+        [{ name: 'SIDE HUSTLE', type: 'income' }, 'There is already an income category called "Side hustle".'],
       ];
       for (const [body, message] of cases) {
         const response = await post(body);

@@ -35,7 +35,7 @@ export function validateCategoryFields({ name, type }, categories) {
   if (!trimmedName) return 'Enter a category name.';
   if (trimmedName.length > maxCategoryNameLength) return `Category names can be at most ${maxCategoryNameLength} characters.`;
   const duplicate = categories.find((category) => category.type === type && category.name.toLowerCase() === trimmedName.toLowerCase());
-  if (duplicate) return `There is already an ${type} category called “${duplicate.name}”.`;
+  if (duplicate) return `There is already an ${type} category called "${duplicate.name}".`;
   return null;
 }
 
@@ -77,7 +77,7 @@ function AddCategoryDialog({ categories, onSave, onClose }) {
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" className="button button-secondary" disabled={busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Add category'}</button>
+          <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Saving...' : 'Add category'}</button>
         </div>
       </form>
     </Dialog>
@@ -135,7 +135,7 @@ export function CategoriesList({ onCategoryAdded }) {
   return (
     <>
       <div className="category-toolbar">
-        <p className="category-note"><Lock size={16} aria-hidden="true" />Default categories are built in and can’t be renamed or deleted.</p>
+        <p className="category-note"><Lock size={16} aria-hidden="true" />Default categories are built in and can't be renamed or deleted.</p>
         <button type="button" className="button button-primary" onClick={() => setAdding(true)}><Plus size={19} aria-hidden="true" />Add category</button>
       </div>
       <div className="category-panels">

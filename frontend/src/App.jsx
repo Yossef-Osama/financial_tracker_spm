@@ -148,7 +148,7 @@ export default function App() {
   // A new category is added to the recording forms straight away, without reloading.
   function addCategoryToData({ name, type }) {
     setData((previous) => ({ ...previous, categories: { ...previous.categories, [type]: [...previous.categories[type], name] } }));
-    setNotice(`Category “${name}” added.`);
+    setNotice(`Category "${name}" added.`);
   }
 
   async function remove(id) {

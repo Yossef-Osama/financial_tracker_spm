@@ -83,7 +83,7 @@ export function validateNewCategory(input, categories) {
     return `Category names can be at most ${maxCategoryNameLength} characters.`;
   }
   const duplicate = categories.find((category) => category.type === type && sameName(category.name, trimmedName));
-  if (duplicate) return `There is already an ${type} category called “${duplicate.name}”.`;
+  if (duplicate) return `There is already an ${type} category called "${duplicate.name}".`;
   return { name: trimmedName, type };
 }
 
