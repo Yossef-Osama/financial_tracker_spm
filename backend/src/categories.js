@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createJsonStore } from './json-store.js';
 
 export const categoryTypes = Object.freeze(['expense', 'income']);
+export const maxCategoryNameLength = 30;
 
 export const defaultCategoryNames = Object.freeze({
   expense: Object.freeze(['Food & Drinks', 'Transportation', 'Shopping', 'Bills & Utilities', 'Entertainment']),
@@ -70,6 +71,30 @@ export function migrateLegacyCategories(transactions) {
   return { transactions: migrated, changed };
 }
 
+const sameName = (first, second) => first.toLowerCase() === second.toLowerCase();
+
+// Returns an error message, or the cleaned fields of a valid new category.
+export function validateNewCategory(input, categories) {
+  const { name, type } = input ?? {};
+  if (!categoryTypes.includes(type)) return 'Choose whether this category is for expenses or income.';
+  const trimmedName = typeof name === 'string' ? name.trim() : '';
+  if (!trimmedName) return 'Enter a category name.';
+  if (trimmedName.length > maxCategoryNameLength) {
+    return `Category names can be at most ${maxCategoryNameLength} characters.`;
+  }
+  const duplicate = categories.find((category) => category.type === type && sameName(category.name, trimmedName));
+  if (duplicate) return `There is already an ${type} category called “${duplicate.name}”.`;
+  return { name: trimmedName, type };
+}
+
+function uniqueCategoryId(type, name, categories) {
+  const usedIds = new Set(categories.map(({ id }) => id));
+  const baseId = categoryId(type, name).replace(/-$/, '-custom');
+  let id = baseId;
+  for (let suffix = 2; usedIds.has(id); suffix += 1) id = `${baseId}-${suffix}`;
+  return id;
+}
+
 export function createCategoryStore(file) {
   const store = createJsonStore(file, createDefaultCategories);
 
@@ -80,17 +105,33 @@ export function createCategoryStore(file) {
     return categories;
   }
 
+  function addCategory(input) {
+    const categories = readCategories();
+    const result = validateNewCategory(input, categories);
+    if (typeof result === 'string') return { error: result };
+    const category = { id: uniqueCategoryId(result.type, result.name, categories), ...result, isDefault: false };
+    store.write([...categories, category]);
+    return { category };
+  }
+
   return {
     readCategories,
     readCategoryNames: () => groupCategoryNames(readCategories()),
+    addCategory,
   };
 }
 
-export function createCategoriesRouter({ readCategories }) {
+export function createCategoriesRouter({ readCategories, addCategory }) {
   const router = Router();
 
   router.get('/', (_request, response) => {
     response.json({ categories: readCategories() });
+  });
+
+  router.post('/', (request, response) => {
+    const { category, error } = addCategory(request.body);
+    if (error) return response.status(400).json({ message: error });
+    response.status(201).json(category);
   });
 
   const findCategory = (id) => readCategories().find((category) => category.id === id);
