@@ -33,6 +33,8 @@ Folio starts with default categories that are available from first use:
 
 When you record a transaction, the category list shows only the categories for the type you chose. Open **Categories** to see both lists. Default categories are marked **Default** and can't be renamed or deleted; the API answers `403` to any attempt.
 
+To add your own category, open Categories, click Add category, pick Expense or Income and type a name. Spaces at the start and end are removed. The name must be 1 to 30 characters and can't be the same as another category of the same type (upper and lower case count as the same). The new category shows up in the list and in the add forms right away. The API endpoint is POST /api/categories with a name and a type. It returns 201 with the saved category, or 400 with a message if the name is not valid, and in that case nothing is saved.
+
 `backend/src/categories.js` is the single source of truth for the default list. On first use the API creates `backend/data/categories.json` (or the `TRACKER_DATA_FILE` path with `.categories.json` appended) and restores any default that goes missing. Expenses and transactions use the same category names. Older transactions with a mapped category name, such as `Food & dining`, are migrated on read. Older categories without a mapping remain visible and require a current category when edited.
 
 ## Tests

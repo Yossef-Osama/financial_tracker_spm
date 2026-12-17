@@ -10,7 +10,9 @@ import {
   createDefaultCategories,
   defaultCategoryNames,
   groupCategoryNames,
+  maxCategoryNameLength,
   migrateLegacyCategories,
+  validateNewCategory,
 } from '../src/categories.js';
 import { createExpensesRouter } from '../src/expenses.js';
 import { createSampleTransactions } from '../src/sample-data.js';
@@ -192,4 +194,135 @@ test('expense writes store the category name shared by Expenses and Transactions
   });
   assert.equal(rejected.status, 400);
   assert.equal(storedTransactions.length, 1);
+});
+
+describe('custom category validation (FT-18)', () => {
+  const categories = createDefaultCategories();
+
+  test('requires an expense or income type', () => {
+    for (const type of [undefined, '', 'savings']) {
+      assert.equal(validateNewCategory({ name: 'Pets', type }, categories), 'Choose whether this category is for expenses or income.');
+    }
+  });
+
+  test('requires a name after trimming spaces', () => {
+    for (const name of [undefined, '', '    ', 42]) {
+      assert.equal(validateNewCategory({ name, type: 'expense' }, categories), 'Enter a category name.');
+    }
+  });
+
+  test('allows at most 30 characters after trimming spaces', () => {
+    const longest = 'a'.repeat(maxCategoryNameLength);
+    assert.deepEqual(validateNewCategory({ name: `  ${longest}  `, type: 'expense' }, categories), { name: longest, type: 'expense' });
+    assert.equal(
+      validateNewCategory({ name: `${longest}b`, type: 'expense' }, categories),
+      'Category names can be at most 30 characters.',
+    );
+  });
+
+  test('rejects a name already used by the same type, ignoring case', () => {
+    assert.equal(
+      validateNewCategory({ name: ' sHoPpInG ', type: 'expense' }, categories),
+      'There is already an expense category called "Shopping".',
+    );
+    assert.equal(
+      validateNewCategory({ name: 'salary', type: 'income' }, categories),
+      'There is already an income category called "Salary".',
+    );
+  });
+
+  test('allows the same name for the other type', () => {
+    assert.deepEqual(validateNewCategory({ name: 'Shopping', type: 'income' }, categories), { name: 'Shopping', type: 'income' });
+  });
+});
+
+describe('add custom category (FT-19, FT-20)', () => {
+  test('saves a valid category after the defaults and keeps it on reload', () => {
+    const file = temporaryFile('categories.json');
+    const { category } = createCategoryStore(file).addCategory({ name: '  Pets  ', type: 'expense' });
+    assert.deepEqual(category, { id: 'expense-pets', name: 'Pets', type: 'expense', isDefault: false });
+
+    const reloaded = createCategoryStore(file);
+    assert.deepEqual(reloaded.readCategories(), [...createDefaultCategories(), category]);
+    assert.deepEqual(reloaded.readCategoryNames().expense, [...expenseNames, 'Pets']);
+  });
+
+  test('saves nothing for an invalid name', () => {
+    const file = temporaryFile('categories.json');
+    const store = createCategoryStore(file);
+    assert.deepEqual(store.addCategory({ name: 'FOOD & DRINKS', type: 'expense' }), {
+      error: 'There is already an expense category called "Food & Drinks".',
+    });
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), createDefaultCategories());
+  });
+
+  test('gives every category a unique id', () => {
+    const store = createCategoryStore(temporaryFile('categories.json'));
+    const ids = ['Pets', 'Pets!', '!!!', '???'].map((name) => store.addCategory({ name, type: 'expense' }).category.id);
+    assert.deepEqual(ids, ['expense-pets', 'expense-pets-2', 'expense-custom', 'expense-custom-2']);
+  });
+
+  describe('POST /api/categories', () => {
+    let server;
+    let store;
+    const headers = { 'Content-Type': 'application/json' };
+    const post = (body) => fetch(server.baseUrl, { method: 'POST', headers, body: JSON.stringify(body) });
+
+    before(async () => {
+      store = createCategoryStore(temporaryFile('categories.json'));
+      server = await startServer(createCategoriesRouter(store), '/api/categories');
+    });
+    after(() => server.close());
+
+    test('creates a valid category with 201 and lists it', async () => {
+      const response = await post({ name: 'Side hustle', type: 'income' });
+      assert.equal(response.status, 201);
+      const category = await response.json();
+      assert.deepEqual(category, { id: 'income-side-hustle', name: 'Side hustle', type: 'income', isDefault: false });
+
+      const { categories } = await (await fetch(server.baseUrl)).json();
+      assert.deepEqual(categories.at(-1), category);
+    });
+
+    test('rejects invalid input with 400 and a clear message', async () => {
+      const cases = [
+        [{ name: 'Pets' }, 'Choose whether this category is for expenses or income.'],
+        [{ name: '   ', type: 'expense' }, 'Enter a category name.'],
+        [{ name: 'x'.repeat(31), type: 'expense' }, 'Category names can be at most 30 characters.'],
+        [{ name: 'SIDE HUSTLE', type: 'income' }, 'There is already an income category called "Side hustle".'],
+      ];
+      for (const [body, message] of cases) {
+        const response = await post(body);
+        assert.equal(response.status, 400, message);
+        assert.deepEqual(await response.json(), { message });
+      }
+      assert.equal(store.readCategories().length, 11, 'nothing extra was saved');
+    });
+
+    test('changing a custom category is not supported yet (405)', async () => {
+      const response = await fetch(`${server.baseUrl}/income-side-hustle`, { method: 'DELETE' });
+      assert.equal(response.status, 405);
+    });
+  });
+
+  test('a new category is available straight away when recording an expense', async (t) => {
+    const categoryStore = createCategoryStore(temporaryFile('categories.json'));
+    let storedTransactions = [];
+    const router = createExpensesRouter({
+      readTransactions: () => storedTransactions,
+      writeTransactions: (transactions) => { storedTransactions = transactions; },
+      readCategoryNames: categoryStore.readCategoryNames,
+    });
+    const server = await startServer(router, '/api/expenses');
+    t.after(() => server.close());
+
+    const body = JSON.stringify({ description: 'Vet visit', amountCents: 4500, date: '2026-12-15', category: 'Pets' });
+    const headers = { 'Content-Type': 'application/json' };
+    assert.equal((await fetch(server.baseUrl, { method: 'POST', headers, body })).status, 400);
+
+    categoryStore.addCategory({ name: 'Pets', type: 'expense' });
+    const created = await fetch(server.baseUrl, { method: 'POST', headers, body });
+    assert.equal(created.status, 201);
+    assert.equal((await created.json()).category, 'Pets');
+  });
 });

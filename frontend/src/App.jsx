@@ -20,7 +20,7 @@ const pageCopy = {
   transactions: ['Transactions', 'Add, find, and manage your income and expenses.'],
   expenses: ['Expenses', 'View, edit, and delete your expense records.'],
   spending: ['Spending', 'See where your money went by category.'],
-  categories: ['Categories', 'The categories available when you record income and expenses.'],
+  categories: ['Categories', 'The categories available when you record income and expenses. Add your own to fit how you organise your money.'],
 };
 
 function currentView() {
@@ -145,6 +145,12 @@ export default function App() {
     setNotice('Expense deleted.');
   }
 
+  // A new category is added to the recording forms straight away, without reloading.
+  function addCategoryToData({ name, type }) {
+    setData((previous) => ({ ...previous, categories: { ...previous.categories, [type]: [...previous.categories[type], name] } }));
+    setNotice(`Category "${name}" added.`);
+  }
+
   async function remove(id) {
     await request(`/transactions/${id}`, { method: 'DELETE' });
     setData((previous) => ({ ...previous, transactions: previous.transactions.filter((item) => item.id !== id) }));
@@ -212,7 +218,7 @@ export default function App() {
             />
           )}
           {data && view === 'spending' && <Spending transactions={current} days={days} detailed />}
-          {data && view === 'categories' && <CategoriesList />}
+          {data && view === 'categories' && <CategoriesList onCategoryAdded={addCategoryToData} />}
           {hasSample && <button type="button" className="button button-secondary mobile-sample" onClick={() => setModal({ kind: 'sample' })}><Beaker size={16} aria-hidden="true" />Clear sample data</button>}
         </main>
       </div>
