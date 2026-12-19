@@ -18,7 +18,8 @@ const port = Number(process.env.PORT || 3001);
 const transactionStore = createJsonStore(dataFile, createSampleTransactions);
 const writeTransactions = transactionStore.write;
 const savingsGoals = createJsonStore(goalsFile, () => []);
-const { readCategories, readCategoryNames, addCategory } = createCategoryStore(categoriesFile);
+const categoryStore = createCategoryStore(categoriesFile, { readTransactions, writeTransactions });
+const { readCategories, readCategoryNames } = categoryStore;
 
 // Transactions saved with category names from before FT-11 are moved onto the matching default whenever they are read.
 function readTransactions() {
@@ -97,7 +98,7 @@ app.delete('/api/sample-transactions', (_request, response) => {
   response.sendStatus(204);
 });
 
-app.use('/api/categories', createCategoriesRouter({ readCategories, addCategory }));
+app.use('/api/categories', createCategoriesRouter(categoryStore));
 app.use('/api/expenses', createExpensesRouter({ readTransactions, writeTransactions, readCategoryNames }));
 app.use('/api/savings-goals', createSavingsGoalsRouter(savingsGoals));
 

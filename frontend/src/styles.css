@@ -323,3 +323,5 @@ legend { margin-bottom: 6px; padding: 0; }
 .field-hint { color: var(--muted); font-size: .8125rem; font-weight: 700; }
 .field-hint.over-limit { color: #9d3428; }
 .category-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 5px; color: #4b5e52; background: #f0f4f1; font-size: .75rem; font-weight: 800; }
+.category-actions { display: inline-flex; gap: 2px; margin: -6px -8px -6px 0; }
+.dialog-copy { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
