@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import express from 'express';
 import {
+  categoryInUseMessage,
+  countCategoryRecords,
   createCategoriesRouter,
   createCategoryStore,
   createDefaultCategories,
@@ -12,6 +14,7 @@ import {
   groupCategoryNames,
   maxCategoryNameLength,
   migrateLegacyCategories,
+  validateCategoryRename,
   validateNewCategory,
 } from '../src/categories.js';
 import { createExpensesRouter } from '../src/expenses.js';
@@ -123,8 +126,7 @@ describe('categories API (FT-14)', () => {
   let server;
 
   before(async () => {
-    const { readCategories } = createCategoryStore(temporaryFile('categories.json'));
-    server = await startServer(createCategoriesRouter({ readCategories }), '/api/categories');
+    server = await startServer(createCategoriesRouter(createCategoryStore(temporaryFile('categories.json'))), '/api/categories');
   });
   after(() => server.close());
 
@@ -298,11 +300,6 @@ describe('add custom category (FT-19, FT-20)', () => {
       }
       assert.equal(store.readCategories().length, 11, 'nothing extra was saved');
     });
-
-    test('changing a custom category is not supported yet (405)', async () => {
-      const response = await fetch(`${server.baseUrl}/income-side-hustle`, { method: 'DELETE' });
-      assert.equal(response.status, 405);
-    });
   });
 
   test('a new category is available straight away when recording an expense', async (t) => {
@@ -324,5 +321,167 @@ describe('add custom category (FT-19, FT-20)', () => {
     const created = await fetch(server.baseUrl, { method: 'POST', headers, body });
     assert.equal(created.status, 201);
     assert.equal((await created.json()).category, 'Pets');
+  });
+});
+
+describe('edit or delete custom category (FT-21)', () => {
+  const pets = { id: 'expense-pets', name: 'Pets', type: 'expense', isDefault: false };
+
+  function recordStore(initialRecords) {
+    const records = { saved: initialRecords, writes: 0 };
+    records.readTransactions = () => records.saved;
+    records.writeTransactions = (transactions) => {
+      records.saved = transactions;
+      records.writes += 1;
+    };
+    return records;
+  }
+
+  function storeWithPets(records) {
+    const file = temporaryFile('categories.json');
+    const store = createCategoryStore(file, records);
+    store.addCategory({ name: 'Pets', type: 'expense' });
+    return { file, store };
+  }
+
+  describe('rename validation (FT-22)', () => {
+    const categories = [...createDefaultCategories(), pets];
+
+    test('uses the same name rules as a new category', () => {
+      assert.equal(validateCategoryRename({ name: '   ' }, pets, categories), 'Enter a category name.');
+      assert.equal(validateCategoryRename({}, pets, categories), 'Enter a category name.');
+      assert.equal(
+        validateCategoryRename({ name: 'x'.repeat(maxCategoryNameLength + 1) }, pets, categories),
+        'Category names can be at most 30 characters.',
+      );
+      assert.equal(
+        validateCategoryRename({ name: 'shopping' }, pets, categories),
+        'There is already an expense category called "Shopping".',
+      );
+    });
+
+    test('keeps the type and allows a change of case to its own name', () => {
+      assert.deepEqual(validateCategoryRename({ name: '  Animals ', type: 'income' }, pets, categories), { name: 'Animals', type: 'expense' });
+      assert.deepEqual(validateCategoryRename({ name: 'PETS' }, pets, categories), { name: 'PETS', type: 'expense' });
+    });
+  });
+
+  test('renames a category and every record that uses it (FT-27)', () => {
+    const records = recordStore([
+      { id: '1', type: 'expense', category: 'Pets' },
+      { id: '2', type: 'expense', category: 'Shopping' },
+      { id: '3', type: 'income', category: 'Pets' },
+    ]);
+    const { file, store } = storeWithPets(records);
+
+    assert.deepEqual(store.renameCategory('expense-pets', { name: ' Animals ' }), { category: { ...pets, name: 'Animals' } });
+    assert.deepEqual(records.saved.map(({ category }) => category), ['Animals', 'Shopping', 'Pets'], 'only expense records in Pets change');
+    assert.deepEqual(createCategoryStore(file).readCategoryNames().expense, [...expenseNames, 'Animals']);
+  });
+
+  test('a rename with the same name or no matching records writes no records', () => {
+    const records = recordStore([{ id: '1', type: 'expense', category: 'Shopping' }]);
+    const { store } = storeWithPets(records);
+    assert.deepEqual(store.renameCategory('expense-pets', { name: 'Pets' }), { category: pets });
+    store.renameCategory('expense-pets', { name: 'Animals' });
+    assert.equal(records.writes, 0);
+  });
+
+  test('an invalid rename changes nothing', () => {
+    const records = recordStore([{ id: '1', type: 'expense', category: 'Pets' }]);
+    const { file, store } = storeWithPets(records);
+    const before = readFileSync(file, 'utf8');
+    assert.deepEqual(store.renameCategory('expense-pets', { name: 'Food & drinks' }), {
+      status: 400, error: 'There is already an expense category called "Food & Drinks".',
+    });
+    assert.equal(readFileSync(file, 'utf8'), before);
+    assert.equal(records.saved[0].category, 'Pets');
+  });
+
+  test('the category name is restored if the records cannot be saved', () => {
+    const records = recordStore([{ id: '1', type: 'expense', category: 'Pets' }]);
+    records.writeTransactions = () => { throw new Error('disk full'); };
+    const { store } = storeWithPets(records);
+    assert.throws(() => store.renameCategory('expense-pets', { name: 'Animals' }), /disk full/);
+    assert.equal(store.readCategories().at(-1).name, 'Pets');
+  });
+
+  test('counts only records of the same type and name', () => {
+    const records = [
+      { type: 'expense', category: 'Pets' },
+      { type: 'expense', category: 'Pets' },
+      { type: 'income', category: 'Pets' },
+      { type: 'expense', category: 'pets' },
+    ];
+    assert.equal(countCategoryRecords(pets, records), 2);
+    assert.equal(categoryInUseMessage('Pets', 1), '"Pets" is used by 1 record. Move or delete that record first.');
+    assert.equal(categoryInUseMessage('Pets', 2), '"Pets" is used by 2 records. Move or delete those records first.');
+  });
+
+  test('a category that still has records cannot be deleted (FT-24)', () => {
+    const records = recordStore([{ id: '1', type: 'expense', category: 'Pets' }]);
+    const { store } = storeWithPets(records);
+    assert.deepEqual(store.deleteCategory('expense-pets'), {
+      status: 409, error: '"Pets" is used by 1 record. Move or delete that record first.',
+    });
+    assert.equal(store.readCategories().length, 11);
+  });
+
+  test('an empty category is deleted and stays deleted on reload', () => {
+    const { file, store } = storeWithPets(recordStore([{ id: '1', type: 'income', category: 'Pets' }]));
+    assert.deepEqual(store.deleteCategory('expense-pets'), { category: pets });
+    assert.deepEqual(createCategoryStore(file).readCategories(), createDefaultCategories());
+  });
+
+  test('default and unknown categories cannot be renamed or deleted', () => {
+    const { store } = storeWithPets(recordStore([]));
+    const defaultError = { status: 403, error: 'Default categories cannot be renamed or deleted.' };
+    const unknownError = { status: 404, error: 'This category could not be found.' };
+    assert.deepEqual(store.renameCategory('income-salary', { name: 'Wages' }), defaultError);
+    assert.deepEqual(store.deleteCategory('income-salary'), defaultError);
+    assert.deepEqual(store.renameCategory('expense-unknown', { name: 'Wages' }), unknownError);
+    assert.deepEqual(store.deleteCategory('expense-unknown'), unknownError);
+    assert.deepEqual(store.readCategories().map(({ name }) => name), [...expenseNames, ...incomeNames, 'Pets']);
+  });
+
+  describe('PUT, PATCH and DELETE /api/categories/:id (FT-25)', () => {
+    let server;
+    const headers = { 'Content-Type': 'application/json' };
+    const send = (method, id, body) => fetch(`${server.baseUrl}/${id}`, { method, headers, body: body && JSON.stringify(body) });
+    // The store is made here, not in before(), so its temporary folder lasts until the suite ends.
+    const records = recordStore([{ id: '1', type: 'expense', category: 'Pets' }]);
+    const { store } = storeWithPets(records);
+
+    before(async () => {
+      server = await startServer(createCategoriesRouter(store), '/api/categories');
+    });
+    after(() => server.close());
+
+    test('PUT renames a custom category and its records', async () => {
+      const response = await send('PUT', 'expense-pets', { name: 'Animals' });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { ...pets, name: 'Animals' });
+      assert.equal(records.saved[0].category, 'Animals');
+    });
+
+    test('PATCH renames too, and rejects an invalid name with 400', async () => {
+      assert.equal((await send('PATCH', 'expense-pets', { name: 'Pet care' })).status, 200);
+      const response = await send('PATCH', 'expense-pets', { name: 'x'.repeat(31) });
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { message: 'Category names can be at most 30 characters.' });
+    });
+
+    test('DELETE answers 409 while records use the category', async () => {
+      const response = await send('DELETE', 'expense-pets');
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), { message: '"Pet care" is used by 1 record. Move or delete that record first.' });
+    });
+
+    test('DELETE removes an empty category with 204', async () => {
+      records.saved = [];
+      assert.equal((await send('DELETE', 'expense-pets')).status, 204);
+      assert.equal((await send('GET', 'expense-pets')).status, 404);
+      assert.equal((await send('DELETE', 'expense-pets')).status, 404);
+    });
   });
 });

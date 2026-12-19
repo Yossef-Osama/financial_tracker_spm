@@ -20,6 +20,7 @@ export const legacyCategoryNames = Object.freeze({
 });
 
 const defaultCategoryMessage = 'Default categories cannot be renamed or deleted.';
+const categoryNotFoundMessage = 'This category could not be found.';
 
 export function categoryId(type, name) {
   const slug = name.toLowerCase().replaceAll('&', 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -87,6 +88,27 @@ export function validateNewCategory(input, categories) {
   return { name: trimmedName, type };
 }
 
+// A renamed category follows the same rules as a new one. Its own current name does not count as a duplicate,
+// so the case of a name can be changed.
+export function validateCategoryRename(input, category, categories) {
+  const otherCategories = categories.filter(({ id }) => id !== category.id);
+  return validateNewCategory({ name: input?.name, type: category.type }, otherCategories);
+}
+
+const isRecordOf = (record, category) => record.type === category.type && record.category === category.name;
+
+export function countCategoryRecords(category, records) {
+  return records.filter((record) => isRecordOf(record, category)).length;
+}
+
+export function categoryInUseMessage(name, recordCount) {
+  return recordCount === 1
+    ? `"${name}" is used by 1 record. Move or delete that record first.`
+    : `"${name}" is used by ${recordCount} records. Move or delete those records first.`;
+}
+
+const noRecords = Object.freeze({ readTransactions: () => [], writeTransactions: () => {} });
+
 function uniqueCategoryId(type, name, categories) {
   const usedIds = new Set(categories.map(({ id }) => id));
   const baseId = categoryId(type, name).replace(/-$/, '-custom');
@@ -95,7 +117,8 @@ function uniqueCategoryId(type, name, categories) {
   return id;
 }
 
-export function createCategoryStore(file) {
+// records gives access to the saved transactions, so a rename can update them and a delete can check them.
+export function createCategoryStore(file, records = noRecords) {
   const store = createJsonStore(file, createDefaultCategories);
 
   function readCategories() {
@@ -114,15 +137,62 @@ export function createCategoryStore(file) {
     return { category };
   }
 
+  function findCustomCategory(id, categories) {
+    const category = categories.find((item) => item.id === id);
+    if (!category) return { status: 404, error: categoryNotFoundMessage };
+    if (category.isDefault) return { status: 403, error: defaultCategoryMessage };
+    return { category };
+  }
+
+  function renameCategory(id, input) {
+    const categories = readCategories();
+    const found = findCustomCategory(id, categories);
+    if (found.error) return found;
+    const { category } = found;
+
+    const result = validateCategoryRename(input, category, categories);
+    if (typeof result === 'string') return { status: 400, error: result };
+    if (result.name === category.name) return { category };
+
+    const renamed = { ...category, name: result.name };
+    const transactions = records.readTransactions();
+    const renamedRecords = transactions.map((record) => (isRecordOf(record, category) ? { ...record, category: renamed.name } : record));
+    store.write(categories.map((item) => (item.id === id ? renamed : item)));
+    if (renamedRecords.some((record, index) => record !== transactions[index])) {
+      try {
+        records.writeTransactions(renamedRecords);
+      } catch (error) {
+        store.write(categories);
+        throw error;
+      }
+    }
+    return { category: renamed };
+  }
+
+  function deleteCategory(id) {
+    const categories = readCategories();
+    const found = findCustomCategory(id, categories);
+    if (found.error) return found;
+    const { category } = found;
+
+    const recordCount = countCategoryRecords(category, records.readTransactions());
+    if (recordCount > 0) return { status: 409, error: categoryInUseMessage(category.name, recordCount) };
+    store.write(categories.filter((item) => item.id !== id));
+    return { category };
+  }
+
   return {
     readCategories,
     readCategoryNames: () => groupCategoryNames(readCategories()),
     addCategory,
+    renameCategory,
+    deleteCategory,
   };
 }
 
-export function createCategoriesRouter({ readCategories, addCategory }) {
+export function createCategoriesRouter({ readCategories, addCategory, renameCategory, deleteCategory }) {
   const router = Router();
+  const sendError = (response, { status, error }) => response.status(status).json({ message: error });
 
   router.get('/', (_request, response) => {
     response.json({ categories: readCategories() });
@@ -134,25 +204,26 @@ export function createCategoriesRouter({ readCategories, addCategory }) {
     response.status(201).json(category);
   });
 
-  const findCategory = (id) => readCategories().find((category) => category.id === id);
-  const notFound = (response) => response.status(404).json({ message: 'This category could not be found.' });
-
   router.get('/:id', (request, response) => {
-    const category = findCategory(request.params.id);
-    if (!category) return notFound(response);
+    const category = readCategories().find((item) => item.id === request.params.id);
+    if (!category) return sendError(response, { status: 404, error: categoryNotFoundMessage });
     response.json(category);
   });
 
-  function rejectChange(request, response) {
-    const category = findCategory(request.params.id);
-    if (!category) return notFound(response);
-    if (category.isDefault) return response.status(403).json({ message: defaultCategoryMessage });
-    response.set('Allow', 'GET').status(405).json({ message: 'Categories cannot be changed yet.' });
+  function rename(request, response) {
+    const result = renameCategory(request.params.id, request.body);
+    if (result.error) return sendError(response, result);
+    response.json(result.category);
   }
 
-  router.put('/:id', rejectChange);
-  router.patch('/:id', rejectChange);
-  router.delete('/:id', rejectChange);
+  router.put('/:id', rename);
+  router.patch('/:id', rename);
+
+  router.delete('/:id', (request, response) => {
+    const result = deleteCategory(request.params.id);
+    if (result.error) return sendError(response, result);
+    response.sendStatus(204);
+  });
 
   return router;
 }
