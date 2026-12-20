@@ -1,4 +1,4 @@
-import { Pencil, Plus, ReceiptText, Trash2 } from 'lucide-react';
+import { ArrowDownUp, Pencil, Plus, ReceiptText, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Dialog } from './dialog.jsx';
 import { Select } from './finance-visuals.jsx';
@@ -59,42 +59,152 @@ function ExpenseFormFields({ categories, category, setCategory, defaults, busy }
   );
 }
 
+// ---- Search and filter expenses ---------------------------------------------
+export const emptyExpenseFilters = {
+  query: '', category: 'all', from: '', to: '', minAmount: '', maxAmount: '', sort: 'newest',
+};
+
+const expenseSortOrders = {
+  newest: (a, b) => b.date.localeCompare(a.date),
+  oldest: (a, b) => a.date.localeCompare(b.date),
+  highest: (a, b) => b.amountCents - a.amountCents,
+  lowest: (a, b) => a.amountCents - b.amountCents,
+};
+
+// An empty box means "no limit"; anything that is not a valid amount returns null.
+function optionalCents(value) {
+  return String(value ?? '').trim() ? parseAmountToCents(value) : undefined;
+}
+
+// Returns a message when the filters can't be applied as typed, or '' when they are fine.
+export function expenseFilterProblem(filters) {
+  const min = optionalCents(filters.minAmount);
+  const max = optionalCents(filters.maxAmount);
+  if (min === null) return 'Enter a valid minimum amount, such as 10 or 10.50.';
+  if (max === null) return 'Enter a valid maximum amount, such as 100 or 99.99.';
+  if (min !== undefined && max !== undefined && min > max) return 'The minimum amount is more than the maximum.';
+  if (filters.from && filters.to && filters.from > filters.to) return 'The start date is after the end date.';
+  return '';
+}
+
+// True when any filter (other than the sort order) is set.
+export function hasExpenseFilters(filters) {
+  return Object.keys(emptyExpenseFilters).some((key) => key !== 'sort' && filters[key] !== emptyExpenseFilters[key]);
+}
+
+// Returns a new, sorted array with the expenses that match every filter.
+// The search text is matched against the description, category and amount (e.g. "12.50").
+export function filterExpenses(expenses, filters = emptyExpenseFilters) {
+  const { query, category, from, to, minAmount, maxAmount, sort } = { ...emptyExpenseFilters, ...filters };
+  const search = query.trim().toLowerCase();
+  const min = optionalCents(minAmount);
+  const max = optionalCents(maxAmount);
+  return expenses
+    .filter((item) => (
+      (category === 'all' || item.category === category)
+      && (!from || item.date >= from)
+      && (!to || item.date <= to)
+      && (min == null || item.amountCents >= min)
+      && (max == null || item.amountCents <= max)
+      && (!search || `${item.description ?? ''} ${item.category} ${(item.amountCents / 100).toFixed(2)}`.toLowerCase().includes(search))
+    ))
+    .sort(expenseSortOrders[sort] ?? expenseSortOrders.newest);
+}
+
+function ExpenseFilters({ filters, categories, onChange, onClear, problem }) {
+  const active = hasExpenseFilters(filters);
+  return (
+    <div className="transaction-filters expense-filters" role="search" aria-label="Search and filter expenses">
+      <label className="search-field">
+        <Search size={17} aria-hidden="true" />
+        <input type="search" aria-label="Search expenses" placeholder="Search expenses" value={filters.query} onChange={(event) => onChange('query', event.target.value)} />
+      </label>
+      <Select aria-label="Filter by category" value={filters.category} onChange={(event) => onChange('category', event.target.value)}>
+        <option value="all">All categories</option>
+        {categories.map((name) => <option value={name} key={name}>{name}</option>)}
+      </Select>
+      <label className="date-filter">From<input type="date" aria-label="From date" value={filters.from} max={filters.to || undefined} onChange={(event) => onChange('from', event.target.value)} /></label>
+      <label className="date-filter">To<input type="date" aria-label="To date" value={filters.to} min={filters.from || undefined} onChange={(event) => onChange('to', event.target.value)} /></label>
+      <label className="date-filter">Min<input className="amount-filter" inputMode="decimal" aria-label="Minimum amount" placeholder="0.00" value={filters.minAmount} onChange={(event) => onChange('minAmount', event.target.value)} /></label>
+      <label className="date-filter">Max<input className="amount-filter" inputMode="decimal" aria-label="Maximum amount" placeholder="0.00" value={filters.maxAmount} onChange={(event) => onChange('maxAmount', event.target.value)} /></label>
+      <Select icon={ArrowDownUp} aria-label="Sort expenses" value={filters.sort} onChange={(event) => onChange('sort', event.target.value)}>
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+        <option value="highest">Highest amount</option>
+        <option value="lowest">Lowest amount</option>
+      </Select>
+      {active && (
+        <button type="button" className="button button-secondary clear-filters" onClick={onClear}>
+          <X size={16} aria-hidden="true" />Clear filters
+        </button>
+      )}
+      {problem && <p className="form-error filter-error" role="alert">{problem}</p>}
+    </div>
+  );
+}
+
 export function ExpensesList({ reloadToken = 0, onAdd, onEdit, onDelete }) {
   const [expenses, setExpenses] = useState(null);
+  const [categories, setCategories] = useState([]);
   const [loadError, setLoadError] = useState('');
+  const [filters, setFilters] = useState(emptyExpenseFilters);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoadError('');
     request('/expenses', { signal: controller.signal })
-      .then((payload) => setExpenses(payload.expenses))
+      .then((payload) => {
+        setExpenses(payload.expenses);
+        setCategories(payload.categories ?? []);
+      })
       .catch(() => {
         if (!controller.signal.aborted) setLoadError('Could not load expenses. Check that the backend is running.');
       });
     return () => controller.abort();
   }, [reloadToken]);
 
+  const allExpenses = expenses ?? [];
+  const filtered = filterExpenses(allExpenses, filters);
+  const filtering = hasExpenseFilters(filters);
+  const filteredTotal = filtered.reduce((sum, item) => sum + item.amountCents, 0);
+  // Older category names that are still on saved expenses stay available in the filter.
+  const categoryOptions = [...new Set([...categories, ...allExpenses.map((item) => item.category)])];
+  const updateFilter = (key, value) => setFilters((previous) => ({ ...previous, [key]: value }));
+  const clearFilters = () => setFilters((previous) => ({ ...emptyExpenseFilters, sort: previous.sort }));
+
+  let countLabel = 'Loading…';
+  if (expenses != null) {
+    countLabel = filtering
+      ? `${filtered.length} of ${allExpenses.length} expenses · ${money(filteredTotal)} total`
+      : `${allExpenses.length === 1 ? '1 expense' : `${allExpenses.length} expenses`} · ${money(filteredTotal)} total`;
+  }
+
   return (
     <section className="panel transaction-panel" aria-labelledby="expenses-title">
       <div className="panel-header">
         <div>
           <h2 id="expenses-title">Your expenses</h2>
-          <p>
-            {expenses == null
-              ? 'Loading…'
-              : expenses.length === 1 ? '1 expense' : `${expenses.length} expenses`}
-          </p>
+          <p aria-live="polite">{countLabel}</p>
         </div>
         <button type="button" className="button button-primary" onClick={onAdd}>
           <Plus size={17} aria-hidden="true" />Add Expense
         </button>
       </div>
 
+      {allExpenses.length > 0 && (
+        <ExpenseFilters
+          filters={filters}
+          categories={categoryOptions}
+          onChange={updateFilter}
+          onClear={clearFilters}
+          problem={expenseFilterProblem(filters)}
+        />
+      )}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
       {expenses == null && !loadError ? (
         <div className="empty-state transaction-empty" role="status">Loading expenses…</div>
       ) : null}
-      {expenses?.length ? (
+      {filtered.length ? (
         <table>
           <thead>
             <tr>
@@ -106,7 +216,7 @@ export function ExpensesList({ reloadToken = 0, onAdd, onEdit, onDelete }) {
             </tr>
           </thead>
           <tbody>
-            {expenses.map((item) => (
+            {filtered.map((item) => (
               <tr key={item.id}>
                 <th scope="row">
                   <div className="transaction-name">
@@ -142,6 +252,13 @@ export function ExpensesList({ reloadToken = 0, onAdd, onEdit, onDelete }) {
             ))}
           </tbody>
         </table>
+      ) : allExpenses.length ? (
+        <div className="empty-state transaction-empty">
+          <Search size={27} aria-hidden="true" />
+          <strong>No matching expenses</strong>
+          <p>Try a different search or filter.</p>
+          <button type="button" className="button button-secondary" onClick={clearFilters}>Clear filters</button>
+        </div>
       ) : expenses ? (
         <div className="empty-state transaction-empty">
           <ReceiptText size={27} aria-hidden="true" />

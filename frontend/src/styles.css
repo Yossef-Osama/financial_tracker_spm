@@ -187,6 +187,15 @@ svg { flex: 0 0 auto; }
 .search-field { position: relative; min-width: 0; }
 .search-field svg { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); color: var(--muted); }
 .search-field input { width: 100%; min-height: 43px; padding: 0 9px 0 34px; border: 1px solid #dfe7e1; border-radius: 8px; color: var(--ink); }
+/* Expenses: search and filter */
+.expense-filters { flex-wrap: wrap; }
+.expense-filters .search-field { flex: 1 1 260px; }
+.date-filter { display: inline-flex; align-items: center; gap: 6px; color: #4d6053; font-size: .8125rem; font-weight: 800; }
+.date-filter input, .amount-filter { min-height: 43px; padding: 0 9px; border: 1px solid #dfe7e1; border-radius: 8px; color: var(--ink); background: #fff; font: inherit; font-weight: 650; }
+.amount-filter { width: 96px; }
+.expense-filters ~ table .row-action { white-space: nowrap; }
+.clear-filters { min-height: 43px; }
+.expense-filters .filter-error { flex-basis: 100%; margin: 0; }
 
 .empty-state { display: grid; justify-items: center; gap: 7px; padding: 40px 16px; text-align: center; color: var(--muted); }
 .empty-state strong { color: var(--ink); }
@@ -309,6 +318,9 @@ legend { margin-bottom: 6px; padding: 0; }
   .transaction-icon svg { width: 15px; }
   .row-action .icon-button { width: 29px; height: 42px; }
   .transaction-filters { padding-inline: 13px; }
+  .expense-filters .search-field { flex-basis: 100%; }
+  .expense-filters > .select-wrap, .date-filter { flex: 1 1 calc(50% - 5px); }
+  .date-filter input { flex: 1; min-width: 0; }
   .spending-detailed .spending-content { grid-template-columns: minmax(0, 1fr); padding: 19px 13px; }
   .spending-detailed .donut { width: 156px; }
 }
